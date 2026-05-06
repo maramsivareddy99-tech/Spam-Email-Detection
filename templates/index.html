@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spam Shield | AI Email Detection</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="background-elements">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+    </div>
+
+    <div class="container">
+        <header>
+            <h1>Spam Shield <span class="badge">AI</span></h1>
+            <p>Advanced Machine Learning Email Classification</p>
+        </header>
+
+        <main>
+            <div class="glass-card main-card">
+                <form id="spam-form">
+                    <div class="input-group">
+                        <label for="message">Message Content</label>
+                        <textarea id="message" name="message" placeholder="Paste your email or SMS message here..." required></textarea>
+                    </div>
+                    
+                    <div class="action-buttons">
+                        <button type="submit" id="analyze-btn" class="primary-btn">
+                            <span class="btn-text">Analyze Message</span>
+                            <div class="loader hidden"></div>
+                        </button>
+                        <a href="https://mail.google.com/" target="_blank" rel="noopener noreferrer" class="secondary-btn" title="Open Gmail in a new tab to copy an email">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+                            Browse Gmail
+                        </a>
+                    </div>
+                </form>
+
+                <div id="result-container" class="result-container hidden">
+                    <div class="result-header">
+                        <div id="result-badge" class="result-badge"></div>
+                    </div>
+                    <div class="confidence-section">
+                        <p class="confidence-label">AI Confidence</p>
+                        <div class="progress-bar-container">
+                            <div id="confidence-bar" class="progress-bar"></div>
+                        </div>
+                        <p id="confidence-text" class="confidence-text">0%</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card history-card">
+                <div class="history-header">
+                    <h2>Analysis History</h2>
+                    <button id="clear-history" class="text-btn">Clear Database</button>
+                </div>
+                <div id="history-list" class="history-list">
+                    <p class="empty-state">Loading history from database...</p>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const form = document.getElementById('spam-form');
+            const messageInput = document.getElementById('message');
+            const analyzeBtn = document.getElementById('analyze-btn');
+            const btnText = analyzeBtn.querySelector('.btn-text');
+            const loader = analyzeBtn.querySelector('.loader');
+            
+            const resultContainer = document.getElementById('result-container');
+            const resultBadge = document.getElementById('result-badge');
+            const confidenceBar = document.getElementById('confidence-bar');
+            const confidenceText = document.getElementById('confidence-text');
+            
+            const historyList = document.getElementById('history-list');
+            const clearHistoryBtn = document.getElementById('clear-history');
+
+            // Load history from backend SQLite DB
+            fetchHistory();
+
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const message = messageInput.value.trim();
+                if (!message) return;
+
+                // UI Loading state
+                btnText.textContent = 'Analyzing...';
+                loader.classList.remove('hidden');
+                analyzeBtn.disabled = true;
+                resultContainer.classList.add('hidden');
+                resultContainer.classList.remove('animate-pop');
+
+                try {
+                    const response = await fetch('/predict', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({ message })
+                    });
+
+                    const data = await response.json();
+
+                    if (!response.ok) {
+                        throw new Error(data.error || 'Server error');
+                    }
+
+                    showResult(data.result, data.confidence);
+                    fetchHistory(); // Refresh history from DB after successful prediction
+                    
+                } catch (error) {
+                    showResult('Error', 0);
+                    console.error('Error:', error);
+                } finally {
+                    // Reset UI state
+                    btnText.textContent = 'Analyze Message';
+                    loader.classList.add('hidden');
+                    analyzeBtn.disabled = false;
+                }
+            });
+
+            function showResult(result, confidence) {
+                resultContainer.classList.remove('hidden', 'is-spam', 'is-ham', 'is-error');
+                
+                // Force reflow for animation
+                void resultContainer.offsetWidth;
+                resultContainer.classList.add('animate-pop');
+
+                if (result === 'Spam') {
+                    resultContainer.classList.add('is-spam');
+                    resultBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg> SPAM DETECTED';
+                    confidenceBar.style.backgroundColor = 'var(--spam-color)';
+                } else if (result === 'Not Spam') {
+                    resultContainer.classList.add('is-ham');
+                    resultBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg> SAFE MESSAGE';
+                    confidenceBar.style.backgroundColor = 'var(--ham-color)';
+                } else {
+                    resultContainer.classList.add('is-error');
+                    resultBadge.textContent = 'Error Processing Request';
+                    confidenceBar.style.backgroundColor = '#fcd34d';
+                }
+
+                // Animate confidence bar
+                confidenceBar.style.width = '0%';
+                setTimeout(() => {
+                    confidenceBar.style.width = `${confidence}%`;
+                    confidenceText.textContent = `${confidence.toFixed(1)}%`;
+                }, 100);
+            }
+
+            async function fetchHistory() {
+                try {
+                    const response = await fetch('/history');
+                    const history = await response.json();
+                    renderHistory(history);
+                } catch (error) {
+                    console.error('Error fetching history:', error);
+                    historyList.innerHTML = '<p class="empty-state">Failed to load history from database.</p>';
+                }
+            }
+
+            function renderHistory(history) {
+                if (history.length === 0) {
+                    historyList.innerHTML = '<p class="empty-state">No messages analyzed yet. Test a message to see the result here.</p>';
+                    return;
+                }
+
+                historyList.innerHTML = history.map(item => `
+                    <div class="history-item ${item.result === 'Spam' ? 'border-spam' : 'border-ham'}">
+                        <div class="history-item-header">
+                            <div class="history-badge ${item.result === 'Spam' ? 'badge-spam' : 'badge-ham'}">${item.result}</div>
+                            <span class="history-confidence">${item.confidence ? item.confidence.toFixed(1) + '%' : ''}</span>
+                        </div>
+                        <p class="history-msg">${escapeHtml(item.message)}</p>
+                        <p class="history-date">${new Date(item.timestamp + 'Z').toLocaleString()}</p>
+                    </div>
+                `).join('');
+            }
+
+            clearHistoryBtn.addEventListener('click', async () => {
+                if(confirm("Are you sure you want to delete all history from the database?")) {
+                    try {
+                        await fetch('/history', { method: 'DELETE' });
+                        fetchHistory();
+                    } catch (error) {
+                        console.error('Error clearing history:', error);
+                    }
+                }
+            });
+
+            // Basic HTML escaping to prevent XSS in history list
+            function escapeHtml(unsafe) {
+                return unsafe
+                     .replace(/&/g, "&amp;")
+                     .replace(/</g, "&lt;")
+                     .replace(/>/g, "&gt;")
+                     .replace(/"/g, "&quot;")
+                     .replace(/'/g, "&#039;");
+            }
+        });
+    </script>
+</body>
+</html>
